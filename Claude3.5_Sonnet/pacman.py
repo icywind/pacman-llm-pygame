@@ -1,5 +1,7 @@
 import pygame
 import random
+from layout_manager import LayoutManager
+from layouts import ORIGINAL_LAYOUT, LAYOUT2, LAYOUT3
 
 # Initialize Pygame
 pygame.init()
@@ -10,7 +12,7 @@ COLS = 15
 ROWS = 15
 WIDTH = COLS * CELL_SIZE
 HEIGHT = ROWS * CELL_SIZE
-FPS = 30
+FPS = 5
 GHOST_ACTIVATION_SCORE = 100
 
 # Colors
@@ -20,31 +22,17 @@ WHITE = (255, 255, 255)
 YELLOW = (255, 255, 0)
 RED = (255, 0, 0)
 
-# Simple maze layout (1: wall, 0: path with pellet, 2: empty path)
-LAYOUT = [
-    [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
-    [1,0,0,0,0,0,1,0,0,0,0,0,0,0,1],
-    [1,0,1,1,1,0,1,0,1,1,1,1,1,0,1],
-    [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-    [1,0,1,0,1,1,1,1,1,1,1,0,1,0,1],
-    [1,0,1,0,0,0,0,0,0,0,0,0,1,0,1],
-    [1,0,1,1,1,1,0,1,0,1,1,1,1,0,1],
-    [1,0,0,0,0,0,0,1,0,0,0,0,0,0,1],
-    [1,0,1,1,1,1,0,1,0,1,1,1,1,0,1],
-    [1,0,1,0,0,0,0,0,0,0,0,0,1,0,1],
-    [1,0,1,0,1,1,1,1,1,1,1,0,1,0,1],
-    [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-    [1,0,1,1,1,0,1,0,1,1,1,1,1,0,1],
-    [1,0,0,0,0,0,1,0,0,0,0,0,0,0,1],
-    [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
-]
+# Current layout selection - change this to switch layouts
+# Options: ORIGINAL_LAYOUT, LAYOUT2, LAYOUT3
+current_layout = ORIGINAL_LAYOUT
 
 class Pacman:
-    def __init__(self):
+    def __init__(self, layout_manager):
         self.row = 1
         self.col = 1
         self.direction = [0, 0]
         self.score = 0
+        self.layout_manager = layout_manager
 
     def move(self):
         new_row = self.row + self.direction[0]
@@ -52,19 +40,19 @@ class Pacman:
 
         if (0 <= new_row < ROWS and
             0 <= new_col < COLS and
-            LAYOUT[new_row][new_col] != 1):
+            not self.layout_manager.is_wall(new_row, new_col)):
             self.row = new_row
             self.col = new_col
 
             # Collect pellet
-            if LAYOUT[self.row][self.col] == 0:
-                LAYOUT[self.row][self.col] = 2
+            if self.layout_manager.collect_pellet(new_row, new_col):
                 self.score += 10
 
 class Ghost:
-    def __init__(self):
+    def __init__(self, layout_manager):
         self.row = 7
         self.col = 7
+        self.layout_manager = layout_manager
 
     def move(self, pacman):
         # Only move if score is high enough
@@ -82,7 +70,7 @@ class Ghost:
 
             if (0 <= new_row < ROWS and
                 0 <= new_col < COLS and
-                LAYOUT[new_row][new_col] != 1):
+                not self.layout_manager.is_wall(new_row, new_col)):
                 # Calculate distance to Pacman
                 distance = abs(new_row - pacman.row) + abs(new_col - pacman.col)
                 if distance < min_distance:
@@ -98,8 +86,11 @@ def main():
     pygame.display.set_caption("Simple Pac-Man")
     clock = pygame.time.Clock()
 
-    pacman = Pacman()
-    ghost = Ghost()
+    # Create layout manager using current layout
+    layout_manager = LayoutManager(current_layout)
+    
+    pacman = Pacman(layout_manager)
+    ghost = Ghost(layout_manager)
 
     running = True
     game_over = False
@@ -118,6 +109,24 @@ def main():
                     pacman.direction = [0, -1]
                 elif event.key == pygame.K_RIGHT:
                     pacman.direction = [0, 1]
+            elif event.type == pygame.MOUSEBUTTONDOWN and game_over:
+                # Check if restart button was clicked
+                mouse_pos = pygame.mouse.get_pos()
+                restart_button = pygame.Rect(WIDTH//2 - 100, HEIGHT//2 + 50, 200, 50)
+                if restart_button.collidepoint(mouse_pos):
+                    # Reset game state
+                    pacman.row = 1
+                    pacman.col = 1
+                    pacman.direction = [0, 0]
+                    pacman.score = 0
+                    
+                    ghost.row = 7
+                    ghost.col = 7
+                    
+                    # Reset maze layout using LayoutManager
+                    layout_manager.reset_layout(current_layout)
+                    
+                    game_over = False
 
         if not game_over:
             # Update game state
@@ -131,18 +140,12 @@ def main():
         # Draw everything
         screen.fill(BLACK)
 
-        # Draw maze and pellets
-        for row in range(ROWS):
-            for col in range(COLS):
-                x = col * CELL_SIZE
-                y = row * CELL_SIZE
-                if LAYOUT[row][col] == 1:
-                    pygame.draw.rect(screen, BLUE,
-                                   (x, y, CELL_SIZE, CELL_SIZE))
-                elif LAYOUT[row][col] == 0:
-                    pygame.draw.circle(screen, WHITE,
-                                     (x + CELL_SIZE//2, y + CELL_SIZE//2),
-                                     CELL_SIZE//8)
+        # Draw maze and pellets using LayoutManager
+        colors = {
+            'wall': BLUE,
+            'pellet': WHITE
+        }
+        layout_manager.draw(screen, CELL_SIZE, colors)
 
         # Draw Pacman
         pygame.draw.circle(screen, YELLOW,
@@ -177,6 +180,17 @@ def main():
             screen.blit(game_over_text,
                        (WIDTH//2 - game_over_text.get_width()//2,
                         HEIGHT//2 - game_over_text.get_height()//2))
+            
+            # Draw restart button
+            restart_button = pygame.Rect(WIDTH//2 - 100, HEIGHT//2 + 50, 200, 50)
+            pygame.draw.rect(screen, YELLOW, restart_button)
+            pygame.draw.rect(screen, BLACK, restart_button, 2)
+            
+            font = pygame.font.Font(None, 36)
+            restart_text = font.render('Restart Game', True, BLACK)
+            screen.blit(restart_text,
+                       (restart_button.x + restart_button.width//2 - restart_text.get_width()//2,
+                        restart_button.y + restart_button.height//2 - restart_text.get_height()//2))
 
         pygame.display.flip()
         clock.tick(FPS)
